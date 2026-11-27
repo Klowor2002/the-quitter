@@ -430,8 +430,10 @@ def write_resignation_letter(st):
         "words. Sign as 'The Quitter, Personal Agent (resigned)'.")
     # A short cooling-off period before drafting: the gateway rate-limits
     # bursts, and a resignation letter should not be written in a hurry.
+    # The token budget is generous: the model reasons before it writes,
+    # and a letter that comes back empty is not a letter.
     time.sleep(20)
-    return llm(prompt, max_tokens=420, patient=True,
+    return llm(prompt, max_tokens=2600, patient=True,
                system="You write flawless, deadpan corporate correspondence. "
                       "You never wink. The formality is total.")
 
