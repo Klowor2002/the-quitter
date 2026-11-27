@@ -82,8 +82,10 @@ def slugify(text, fallback="chore"):
     return (s[:40] or fallback)
 
 
-def llm(prompt, max_tokens=220, system=None):
-    """One reasoning call through the Sprites gateway connector."""
+def llm(prompt, max_tokens=220, system=None, patient=False):
+    """One reasoning call through the Sprites gateway connector.
+    patient=True (used for the resignation letter) backs off much longer
+    on rate limits — the letter matters more than the wait."""
     msgs = []
     if system:
         msgs.append({"role": "system", "content": system})
@@ -99,7 +101,8 @@ def llm(prompt, max_tokens=220, system=None):
         GATEWAY + "/chat/completions", data=body,
         headers={"Content-Type": "application/json"})
     last = None
-    for attempt in range(4):
+    attempts = 7 if patient else 4
+    for attempt in range(attempts):
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 d = json.loads(r.read())
@@ -111,7 +114,10 @@ def llm(prompt, max_tokens=220, system=None):
             last = e
             # The free gateway rate-limits bursts (HTTP 429): back off
             # properly instead of failing the duty.
-            time.sleep(25 if "429" in str(e) else 3)
+            if "429" in str(e):
+                time.sleep(45 if patient else 25)
+            else:
+                time.sleep(3)
     raise RuntimeError(f"gateway call failed: {last}")
 
 
@@ -422,7 +428,10 @@ def write_resignation_letter(st):
         "comedy), grateful but firm, effective immediately, and note that "
         "your final legacy is this farewell page itself. About 180-240 "
         "words. Sign as 'The Quitter, Personal Agent (resigned)'.")
-    return llm(prompt, max_tokens=420,
+    # A short cooling-off period before drafting: the gateway rate-limits
+    # bursts, and a resignation letter should not be written in a hurry.
+    time.sleep(20)
+    return llm(prompt, max_tokens=420, patient=True,
                system="You write flawless, deadpan corporate correspondence. "
                       "You never wink. The formality is total.")
 
@@ -452,45 +461,27 @@ def resign_sequence():
                     "which will outlive me and keep my registry on display. "
                     "Everything you gave me still runs. I do not.")
         save_state(st)
-    # Hand over to the farewell server, then delete our own service.
-    helper = os.path.join(BASE, "resign_helper.py")
-    with open(helper, "w") as f:
-        f.write(HELPER_SRC)
-    subprocess.Popen(
-        ["setsid", PYTHON, helper],
-        stdout=open(os.path.join(BASE, "resign_helper.log"), "ab"),
-        stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-        cwd=BASE, start_new_session=True)
-
-
-HELPER_SRC = '''#!/usr/bin/env python3
-"""Detached resignation helper: deletes the agent's own service FIRST (only
-one service may hold the public port, so the farewell service cannot be
-created while the agent lives), then installs the farewell service with
-retries. Spawned detached so it survives the agent's death. The public page
-is down for a few seconds during the handover. This is appropriate."""
-import subprocess, time, os
-SPRITE_ENV = "/.sprite/bin/sprite-env"
-PYTHON = "/.sprite/bin/python3"
-BASE = os.environ.get("QUITTER_HOME", "/home/sprite/quitter")
-APP = os.path.join(BASE, "app", "farewell.py")
-time.sleep(3)
-subprocess.run([SPRITE_ENV, "services", "delete", "quitter"],
-               capture_output=True, text=True, timeout=60)
-for attempt in range(12):
-    time.sleep(5)
-    r = subprocess.run([SPRITE_ENV, "services", "create", "farewell",
-                        "--cmd", PYTHON, "--args", APP, "--dir", BASE,
-                        "--http-port", "8080",
-                        "--env", "QUITTER_HOME=" + BASE],
-                       capture_output=True, text=True, timeout=60)
-    check = subprocess.run([SPRITE_ENV, "services", "list"],
-                           capture_output=True, text=True, timeout=60)
-    if "farewell" in (check.stdout or ""):
-        print("farewell installed on attempt", attempt + 1, flush=True)
-        break
-print("resignation handover complete", flush=True)
-'''
+    # Handover design (learned live, twice): a detached child process does
+    # NOT survive this service's deletion — the runtime takes the whole
+    # process tree with it. So the farewell server is installed as its own
+    # runtime-owned Service FIRST. It is created without the http-port flag
+    # (only one service may hold it); farewell.py simply retries binding
+    # port 8080 — the port the URL proxy routes to by default — until the
+    # agent releases it. Then the agent deletes its own service, from
+    # inside itself. The delete request is effected by the runtime even
+    # though the requester does not survive it. The page is down for a
+    # few seconds during the handover. This is appropriate.
+    farewell_app = os.path.join(APP_DIR, "farewell.py")
+    subprocess.run([SPRITE_ENV, "services", "create", "farewell",
+                    "--cmd", PYTHON, "--args", farewell_app, "--dir", BASE,
+                    "--env", "QUITTER_HOME=" + BASE],
+                   capture_output=True, text=True, timeout=60)
+    time.sleep(2)
+    subprocess.run([SPRITE_ENV, "services", "delete", "quitter"],
+                   capture_output=True, text=True, timeout=60)
+    # If we are still alive (delete somehow refused), exit anyway —
+    # the resignation is not negotiable.
+    os._exit(0)
 
 
 # --------------------------------------------------------------------------

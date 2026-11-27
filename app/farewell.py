@@ -157,6 +157,17 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    # Sentinel bind: while the agent still lives it holds port 8080, so
+    # binding fails. Wait politely. The moment the agent deletes its own
+    # service, the port frees and the farewell page takes over. The URL
+    # proxy routes to 8080 by default, so no special registration is
+    # needed — this service just has to be the one listening there.
+    import time
+    while True:
+        try:
+            srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+            break
+        except OSError:
+            time.sleep(4)
     print(f"farewell server on port {PORT}", flush=True)
     srv.serve_forever()

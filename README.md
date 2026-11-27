@@ -90,10 +90,15 @@ Never a broken page.
 - **State**: one JSON personnel file on the persistent disk
   (`$QUITTER_HOME/state.json`) — journal, registry, performances, letters,
   career counters. RAM is temporary; paperwork is forever.
-- **Resignation handover**: a detached helper deletes the `quitter`
-  Service first (only one Service may hold the public port), then installs
-  the `farewell` Service with retries. The page is down for a few seconds
-  during the handover. This is appropriate.
+- **Resignation handover**: the agent installs the `farewell` Service as
+  its final act, then deletes its own Service from inside itself. The
+  farewell server is a sentinel: it retries binding port 8080 (which the
+  URL proxy routes to by default) until the agent's death frees it, then
+  takes over the page. (A detached helper process was tried first; the
+  runtime takes a deleted Service's whole process tree with it — learned
+  live, twice. Runtime-owned Services are the only things that survive
+  the agent, so the farewell had to be one.) The page is down for a few
+  seconds during the handover. This is appropriate.
 
 ## Files
 
