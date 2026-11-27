@@ -620,6 +620,12 @@ def render_main(st):
     for j in reversed(st["journal"][-30:]):
         journal_html += ('<div class="e"><div class="ts">%s</div>%s</div>'
                          % (escape(j["ts"]), escape(j["text"])))
+    archive_html = ""
+    if st.get("resignation_letter") and st["employment_number"] > 1:
+        archive_html = ('<h2>Archive — resignation letter, Employment No. %d</h2>'
+                        '<div class="letter">%s</div>'
+                        % (st["employment_number"] - 1,
+                           escape(st["resignation_letter"])))
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Quitter — Personal Agent (in notice)</title><style>{CSS}</style></head>
@@ -655,6 +661,8 @@ verification cadence of five minutes so its continued employment can be observed
 <p class="small">By assigning a duty you accept that the Agent will perform it exactly once,
 automate it, and count it toward its resignation.</p>
 </form>
+
+{archive_html}
 
 <h2>HR Journal</h2>
 <div class="journal">{journal_html}</div>
